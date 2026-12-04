@@ -7,6 +7,7 @@ import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import com.mailosaur.models.MessageListResult;
 import com.mailosaur.models.MessageSearchParams;
+import com.mailosaur.models.MessageSummary;
 import com.mailosaur.models.SearchCriteria;
 import org.junit.Test;
 
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
 
@@ -36,7 +38,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(1000L), waits);
         assertEquals(2, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -45,7 +47,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(500L), waits);
         assertEquals(2, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -54,7 +56,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(1500L), waits);
         assertEquals(2, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -65,7 +67,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(1000L, 2000L, 3000L, 3000L), waits);
         assertEquals(5, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -98,7 +100,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(1000L, 1000L, 1000L, 1000L, 1500L), waits);
         assertEquals(6, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -128,7 +130,7 @@ public class PollingTest {
 
         assertEquals(Arrays.asList(500L, 1500L), waits);
         assertEquals(3, requests);
-        assertEquals("match-id", result.items().get(0).id());
+        assertEquals(Arrays.asList("match-id"), ids(result));
     }
 
     @Test
@@ -237,6 +239,10 @@ public class PollingTest {
         };
         client.clock = () -> now;
         return client;
+    }
+
+    private static List<String> ids(MessageListResult result) {
+        return result.items().stream().map(MessageSummary::id).collect(Collectors.toList());
     }
 
     private static MessageSearchParams params(int timeout) {
