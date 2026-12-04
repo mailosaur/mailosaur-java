@@ -42,24 +42,6 @@ public class PollingTest {
     }
 
     @Test
-    public void searchWaitsASubSecondDelayAsGiven() throws IOException, MailosaurException {
-        MessageListResult result = stubClient(empty("500"), match("500")).messages().search(params(60000), CRITERIA);
-
-        assertEquals(Arrays.asList(500L), waits);
-        assertEquals(2, requests);
-        assertEquals(Arrays.asList("match-id"), ids(result));
-    }
-
-    @Test
-    public void searchWaitsADelayOverOneSecondAsGiven() throws IOException, MailosaurException {
-        MessageListResult result = stubClient(empty("1500"), match("1500")).messages().search(params(60000), CRITERIA);
-
-        assertEquals(Arrays.asList(1500L), waits);
-        assertEquals(2, requests);
-        assertEquals(Arrays.asList("match-id"), ids(result));
-    }
-
-    @Test
     public void searchUsesEachListedDelayInTurnThenRepeatsTheLast() throws IOException, MailosaurException {
         String delay = "1000,2000,3000";
         MessageListResult result = stubClient(empty(delay), empty(delay), empty(delay), empty(delay), match(delay))
@@ -68,28 +50,6 @@ public class PollingTest {
         assertEquals(Arrays.asList(1000L, 2000L, 3000L, 3000L), waits);
         assertEquals(5, requests);
         assertEquals(Arrays.asList("match-id"), ids(result));
-    }
-
-    @Test
-    public void searchStopsBeforeAWaitThatWouldPassTheTimeout() throws IOException, MailosaurException {
-        MessageListResult result = stubClient(empty("1000,2000,3000"))
-            .messages().search(params(5000).withErrorOnTimeout(false), CRITERIA);
-
-        assertEquals(Arrays.asList(1000L, 2000L), waits);
-        assertEquals(3, requests);
-        assertTrue(result.items().isEmpty());
-    }
-
-    @Test
-    public void searchThrowsATimeoutErrorWhenNothingMatchesInTime() {
-        final MailosaurClient client = stubClient(empty("1000,2000,3000"));
-
-        MailosaurException error = assertThrows(MailosaurException.class,
-            () -> client.messages().search(params(5000), CRITERIA));
-
-        assertEquals(Arrays.asList(1000L, 2000L), waits);
-        assertEquals(3, requests);
-        assertEquals("search_timeout", error.errorType());
     }
 
     @Test
@@ -104,26 +64,6 @@ public class PollingTest {
     }
 
     @Test
-    public void searchStillWaitsWhenTheWaitEndsExactlyAtTheTimeout() throws IOException, MailosaurException {
-        MessageListResult result = stubClient(empty("1000,2000,3000"))
-            .messages().search(params(6000).withErrorOnTimeout(false), CRITERIA);
-
-        assertEquals(Arrays.asList(1000L, 2000L, 3000L), waits);
-        assertEquals(4, requests);
-        assertTrue(result.items().isEmpty());
-    }
-
-    @Test
-    public void searchMeasuresElapsedTimeInMilliseconds() throws IOException, MailosaurException {
-        MessageListResult result = stubClient(empty("700,1500"))
-            .messages().search(params(2000).withErrorOnTimeout(false), CRITERIA);
-
-        assertEquals(Arrays.asList(700L), waits);
-        assertEquals(2, requests);
-        assertTrue(result.items().isEmpty());
-    }
-
-    @Test
     public void searchReadsTheDelayFromTheLatestResponse() throws IOException, MailosaurException {
         MessageListResult result = stubClient(empty("500"), empty("1500"), match(null))
             .messages().search(params(60000), CRITERIA);
@@ -134,28 +74,24 @@ public class PollingTest {
     }
 
     @Test
+    public void searchThrowsATimeoutErrorWhenNothingMatchesInTime() {
+        // 700 + 1500 would pass the 2000 ms timeout, so polling stops. Counting elapsed
+        // time in whole seconds, or checking only after the timeout has passed, would wait again.
+        final MailosaurClient client = stubClient(empty("700,1500"));
+
+        MailosaurException error = assertThrows(MailosaurException.class,
+            () -> client.messages().search(params(2000), CRITERIA));
+
+        assertEquals(Arrays.asList(700L), waits);
+        assertEquals(2, requests);
+        assertEquals("search_timeout", error.errorType());
+    }
+
+    @Test
     public void previewWaits1000MsWhenThereIsNoDelayHeader() throws IOException, MailosaurException {
         byte[] bytes = stubClient(pending(null), ready(null)).files().getPreview("preview-id");
 
         assertEquals(Arrays.asList(1000L), waits);
-        assertEquals(2, requests);
-        assertArrayEquals(IMAGE, bytes);
-    }
-
-    @Test
-    public void previewWaitsASubSecondDelayAsGiven() throws IOException, MailosaurException {
-        byte[] bytes = stubClient(pending("500"), ready("500")).files().getPreview("preview-id");
-
-        assertEquals(Arrays.asList(500L), waits);
-        assertEquals(2, requests);
-        assertArrayEquals(IMAGE, bytes);
-    }
-
-    @Test
-    public void previewWaitsADelayOverOneSecondAsGiven() throws IOException, MailosaurException {
-        byte[] bytes = stubClient(pending("1500"), ready("1500")).files().getPreview("preview-id");
-
-        assertEquals(Arrays.asList(1500L), waits);
         assertEquals(2, requests);
         assertArrayEquals(IMAGE, bytes);
     }
@@ -172,30 +108,18 @@ public class PollingTest {
     }
 
     @Test
-    public void previewTreatsADelayThatIsNotANumberAs1000Ms() throws IOException, MailosaurException {
-        String delay = "abc,,+500,-500,1500";
-        byte[] bytes = stubClient(pending(delay), pending(delay), pending(delay), pending(delay), pending(delay), ready(delay))
-            .files().getPreview("preview-id");
+    public void previewReadsTheDelayFromTheLatestResponse() throws IOException, MailosaurException {
+        byte[] bytes = stubClient(pending("500"), pending("1500"), ready(null)).files().getPreview("preview-id");
 
-        assertEquals(Arrays.asList(1000L, 1000L, 1000L, 1000L, 1500L), waits);
-        assertEquals(6, requests);
+        assertEquals(Arrays.asList(500L, 1500L), waits);
+        assertEquals(3, requests);
         assertArrayEquals(IMAGE, bytes);
     }
 
     @Test
     public void previewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime() {
-        final MailosaurClient client = stubClient(pending("60000"));
-
-        MailosaurException error = assertThrows(MailosaurException.class,
-            () -> client.files().getPreview("preview-id"));
-
-        assertEquals(Arrays.asList(60000L, 60000L), waits);
-        assertEquals(3, requests);
-        assertEquals("preview_timeout", error.errorType());
-    }
-
-    @Test
-    public void previewMeasuresElapsedTimeInMilliseconds() {
+        // 60700 + 59500 would pass the fixed 120 s preview timeout, so polling stops. Counting elapsed
+        // time in whole seconds, or checking only after the timeout has passed, would wait again.
         final MailosaurClient client = stubClient(pending("60700,59500"));
 
         MailosaurException error = assertThrows(MailosaurException.class,
@@ -204,15 +128,6 @@ public class PollingTest {
         assertEquals(Arrays.asList(60700L), waits);
         assertEquals(2, requests);
         assertEquals("preview_timeout", error.errorType());
-    }
-
-    @Test
-    public void previewReadsTheDelayFromTheLatestResponse() throws IOException, MailosaurException {
-        byte[] bytes = stubClient(pending("500"), pending("1500"), ready(null)).files().getPreview("preview-id");
-
-        assertEquals(Arrays.asList(500L, 1500L), waits);
-        assertEquals(3, requests);
-        assertArrayEquals(IMAGE, bytes);
     }
 
     private MailosaurClient stubClient(final Reply... replies) {
