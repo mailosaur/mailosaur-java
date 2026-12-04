@@ -14,6 +14,8 @@ import com.google.api.client.http.json.JsonHttpContent;
 import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.JsonObjectParser;
 import com.google.api.client.json.gson.GsonFactory;
+import com.google.api.client.util.Clock;
+import com.google.api.client.util.Sleeper;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -30,16 +32,13 @@ public class MailosaurClient {
     final String VERSION = "9.0.0";
 	final String API_KEY;
 	final String BASE_URL;
-	final HttpTransport HTTP_TRANSPORT = new NetHttpTransport();
+	final HttpTransport HTTP_TRANSPORT;
 	final JsonFactory JSON_FACTORY = new GsonFactory();
-	
-	final HttpRequestFactory requestFactory =
-            HTTP_TRANSPORT.createRequestFactory(new HttpRequestInitializer() {
-                public void initialize(HttpRequest request) {
-                    request.setParser(new JsonObjectParser(JSON_FACTORY));
-                }
-            });
-	
+	final HttpRequestFactory requestFactory;
+
+	Sleeper sleeper = Sleeper.DEFAULT;
+	Clock clock = Clock.SYSTEM;
+
 	/**
      * Initializes an instance of the Mailosaur client using the
      * MAILOSAUR_API_KEY environment variable.
@@ -66,9 +65,19 @@ public class MailosaurClient {
      * @param baseUrl Alternative base URL of the Mailosaur service.
      */
 	public MailosaurClient(String apiKey, String baseUrl) {
+		this(apiKey, baseUrl, new NetHttpTransport());
+	}
+
+	MailosaurClient(String apiKey, String baseUrl, HttpTransport transport) {
 		API_KEY = apiKey;
 		BASE_URL = baseUrl != null ? baseUrl : "https://mailosaur.com/";
-		
+		HTTP_TRANSPORT = transport;
+		requestFactory = transport.createRequestFactory(new HttpRequestInitializer() {
+			public void initialize(HttpRequest request) {
+				request.setParser(new JsonObjectParser(JSON_FACTORY));
+			}
+		});
+
 		this.analysis = new Analysis(this);
         this.files = new Files(this);
         this.messages = new Messages(this);
@@ -87,7 +96,23 @@ public class MailosaurClient {
 		}
 		return apiKey;
 	}
-	
+
+	static int pollDelay(String header, int pollCount) {
+		if (header == null) {
+			return 1000;
+		}
+
+		String[] entries = header.split(",", -1);
+		String entry = entries[Math.min(pollCount, entries.length - 1)].trim();
+
+		try {
+			int delay = Integer.parseInt(entry);
+			return delay < 0 ? 1000 : delay;
+		} catch (NumberFormatException e) {
+			return 1000;
+		}
+	}
+
 	/**
      * Operations for analyzing email content and deliverability, including spam scoring.
      */

@@ -6,8 +6,6 @@ import com.mailosaur.models.MessageListResult;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.Date;
-import java.util.List;
 
 /**
  * Operations for downloading the raw content associated with a message &mdash; file attachments,
@@ -58,7 +56,7 @@ public class Files {
     public byte[] getPreview(String previewId) throws MailosaurException, IOException {
         int timeout = 120000;
         int pollCount = 0;
-        long startTime = new Date().getTime();
+        long startTime = client.clock.currentTimeMillis();
 
         while(true) {
             HttpResponse response = client.request("GET", "api/files/screenshots/" + previewId);
@@ -69,26 +67,16 @@ public class Files {
                 return stream.toByteArray();
             }
 
-            List<String> headerValues = response.getHeaders().getHeaderStringValues("x-ms-delay");
-            String[] delayStrings = (headerValues.size() == 0 ? "1000" : headerValues.get(0)).split(",");
-            int delayPattern[] = new int[delayStrings.length];
-            for (int i = 0; i < delayStrings.length; i++) {
-                delayPattern[i] = Integer.parseInt(delayStrings[i].trim());
-            }
-
-            int delay = pollCount >= delayPattern.length ?
-                    delayPattern[delayPattern.length - 1] :
-                    delayPattern[pollCount];
-
+            int delay = MailosaurClient.pollDelay(response.getHeaders().getFirstHeaderStringValue("x-ms-delay"), pollCount);
             pollCount++;
 
             // Stop if timeout will be exceeded
-            if ((new Date().getTime() - startTime) + delay > timeout) {
+            if ((client.clock.currentTimeMillis() - startTime) + delay > timeout) {
                 throw new MailosaurException("An email preview was not generated in time. The email client may not be available, or the preview ID ["+previewId+"] may be incorrect.", "preview_timeout");
             }
 
             try {
-                Thread.sleep(delay);
+                client.sleeper.sleep(delay);
             } catch (InterruptedException e) {
                 e.printStackTrace();
             }

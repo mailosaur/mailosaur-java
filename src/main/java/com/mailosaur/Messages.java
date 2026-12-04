@@ -1,9 +1,7 @@
 package com.mailosaur;
 
 import java.io.IOException;
-import java.util.Date;
 import java.util.HashMap;
-import java.util.List;
 
 import com.google.api.client.http.HttpResponse;
 import com.google.gson.Gson;
@@ -315,7 +313,7 @@ public class Messages {
         }
 
         int pollCount = 0;
-        long startTime = new Date().getTime();
+        long startTime = client.clock.currentTimeMillis();
 
         while(true) {
             HttpResponse response = client.request("POST", "api/messages/search", criteria, query);
@@ -325,21 +323,11 @@ public class Messages {
                 return result;
             }
 
-            List<String> headerValues = response.getHeaders().getHeaderStringValues("x-ms-delay");
-            String[] delayStrings = (headerValues.size() == 0 ? "1000" : headerValues.get(0)).split(",");
-            int delayPattern[] = new int[delayStrings.length];
-            for (int i = 0; i < delayStrings.length; i++) {
-                delayPattern[i] = Integer.parseInt(delayStrings[i].trim());
-            }
-
-            int delay = pollCount >= delayPattern.length ?
-                    delayPattern[delayPattern.length - 1] :
-                    delayPattern[pollCount];
-
+            int delay = MailosaurClient.pollDelay(response.getHeaders().getFirstHeaderStringValue("x-ms-delay"), pollCount);
             pollCount++;
 
             // Stop if timeout will be exceeded
-            if ((new Date().getTime() - startTime) + delay > params.timeout()) {
+            if ((client.clock.currentTimeMillis() - startTime) + delay > params.timeout()) {
                 if (params.errorOnTimeout() == false) {
                     return result;
                 }
@@ -349,7 +337,7 @@ public class Messages {
             }
 
             try {
-                Thread.sleep(delay);
+                client.sleeper.sleep(delay);
             } catch (InterruptedException e) {
                 e.printStackTrace();
             }
