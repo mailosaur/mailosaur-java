@@ -18,6 +18,7 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class PollingTest {
+    private static final int MAX_REQUESTS = 20;
     private static final byte[] IMAGE = { (byte) 0x89, 'P', 'N', 'G' };
     private static final SearchCriteria CRITERIA = new SearchCriteria().withSentTo("test@abcd1234.mailosaur.net");
 
@@ -91,12 +92,12 @@ public class PollingTest {
 
     @Test
     public void searchTreatsADelayThatIsNotANumberAs1000Ms() throws IOException, MailosaurException {
-        String delay = "abc,,1500";
-        MessageListResult result = stubClient(empty(delay), empty(delay), empty(delay), match(delay))
+        String delay = "abc,,+500,-500,1500";
+        MessageListResult result = stubClient(empty(delay), empty(delay), empty(delay), empty(delay), empty(delay), match(delay))
             .messages().search(params(60000), CRITERIA);
 
-        assertEquals(Arrays.asList(1000L, 1000L, 1500L), waits);
-        assertEquals(4, requests);
+        assertEquals(Arrays.asList(1000L, 1000L, 1000L, 1000L, 1500L), waits);
+        assertEquals(6, requests);
         assertEquals("match-id", result.items().get(0).id());
     }
 
@@ -108,6 +109,26 @@ public class PollingTest {
         assertEquals(Arrays.asList(1000L, 2000L, 3000L), waits);
         assertEquals(4, requests);
         assertTrue(result.items().isEmpty());
+    }
+
+    @Test
+    public void searchMeasuresElapsedTimeInMilliseconds() throws IOException, MailosaurException {
+        MessageListResult result = stubClient(empty("700,1500"))
+            .messages().search(params(2000).withErrorOnTimeout(false), CRITERIA);
+
+        assertEquals(Arrays.asList(700L), waits);
+        assertEquals(2, requests);
+        assertTrue(result.items().isEmpty());
+    }
+
+    @Test
+    public void searchReadsTheDelayFromTheLatestResponse() throws IOException, MailosaurException {
+        MessageListResult result = stubClient(empty("500"), empty("1500"), match(null))
+            .messages().search(params(60000), CRITERIA);
+
+        assertEquals(Arrays.asList(500L, 1500L), waits);
+        assertEquals(3, requests);
+        assertEquals("match-id", result.items().get(0).id());
     }
 
     @Test
@@ -150,12 +171,12 @@ public class PollingTest {
 
     @Test
     public void previewTreatsADelayThatIsNotANumberAs1000Ms() throws IOException, MailosaurException {
-        String delay = "abc,,1500";
-        byte[] bytes = stubClient(pending(delay), pending(delay), pending(delay), ready(delay))
+        String delay = "abc,,+500,-500,1500";
+        byte[] bytes = stubClient(pending(delay), pending(delay), pending(delay), pending(delay), pending(delay), ready(delay))
             .files().getPreview("preview-id");
 
-        assertEquals(Arrays.asList(1000L, 1000L, 1500L), waits);
-        assertEquals(4, requests);
+        assertEquals(Arrays.asList(1000L, 1000L, 1000L, 1000L, 1500L), waits);
+        assertEquals(6, requests);
         assertArrayEquals(IMAGE, bytes);
     }
 
@@ -171,6 +192,27 @@ public class PollingTest {
         assertEquals("preview_timeout", error.errorType());
     }
 
+    @Test
+    public void previewMeasuresElapsedTimeInMilliseconds() {
+        final MailosaurClient client = stubClient(pending("60700,59500"));
+
+        MailosaurException error = assertThrows(MailosaurException.class,
+            () -> client.files().getPreview("preview-id"));
+
+        assertEquals(Arrays.asList(60700L), waits);
+        assertEquals(2, requests);
+        assertEquals("preview_timeout", error.errorType());
+    }
+
+    @Test
+    public void previewReadsTheDelayFromTheLatestResponse() throws IOException, MailosaurException {
+        byte[] bytes = stubClient(pending("500"), pending("1500"), ready(null)).files().getPreview("preview-id");
+
+        assertEquals(Arrays.asList(500L, 1500L), waits);
+        assertEquals(3, requests);
+        assertArrayEquals(IMAGE, bytes);
+    }
+
     private MailosaurClient stubClient(final Reply... replies) {
         MockHttpTransport transport = new MockHttpTransport() {
             @Override
@@ -178,9 +220,11 @@ public class PollingTest {
                 return new MockLowLevelHttpRequest(url) {
                     @Override
                     public LowLevelHttpResponse execute() {
-                        Reply reply = replies[Math.min(requests, replies.length - 1)];
                         requests++;
-                        return reply.create();
+                        if (requests > MAX_REQUESTS) {
+                            fail("The client sent more than " + MAX_REQUESTS + " requests, so polling never stopped");
+                        }
+                        return replies[Math.min(requests, replies.length) - 1].create();
                     }
                 };
             }

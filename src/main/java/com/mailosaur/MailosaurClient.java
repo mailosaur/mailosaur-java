@@ -7,6 +7,7 @@ import java.net.URLEncoder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.regex.Pattern;
 
 import com.google.api.client.http.*;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -35,6 +36,8 @@ public class MailosaurClient {
 	final HttpTransport HTTP_TRANSPORT;
 	final JsonFactory JSON_FACTORY = new GsonFactory();
 	final HttpRequestFactory requestFactory;
+
+	private static final Pattern ASCII_DIGITS = Pattern.compile("[0-9]+");
 
 	Sleeper sleeper = Sleeper.DEFAULT;
 	Clock clock = Clock.SYSTEM;
@@ -105,9 +108,12 @@ public class MailosaurClient {
 		String[] entries = header.split(",", -1);
 		String entry = entries[Math.min(pollCount, entries.length - 1)].trim();
 
+		if (!ASCII_DIGITS.matcher(entry).matches()) {
+			return 1000;
+		}
+
 		try {
-			int delay = Integer.parseInt(entry);
-			return delay < 0 ? 1000 : delay;
+			return Integer.parseInt(entry);
 		} catch (NumberFormatException e) {
 			return 1000;
 		}
