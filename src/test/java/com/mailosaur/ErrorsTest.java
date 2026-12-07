@@ -37,7 +37,7 @@ public class ErrorsTest {
 	public void testNotFound() throws IOException {
 		MailosaurClient client = new MailosaurClient(apiKey, baseUrl);
 		try {
-			client.servers().get("not_found");
+			client.servers().get("notfound");
 		} catch (MailosaurException ex) {
 			assertEquals("com.mailosaur.MailosaurException: Not found, check input parameters.", ex.toString());
 		}
